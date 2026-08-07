@@ -9,7 +9,10 @@ function createApp() {
 
   app.use('/api/v1', apiRouter);
 
-  const staticDir = process.env.STATIC_DIR || path.join(__dirname, '..', 'public');
+  // FRONTEND_DIST takes precedence (shared contract), STATIC_DIR is legacy fallback
+  const staticDir = process.env.FRONTEND_DIST
+    || process.env.STATIC_DIR
+    || path.join(__dirname, '..', 'dist');
   app.use(express.static(staticDir));
 
   app.get('*', (req, res) => {
@@ -18,7 +21,7 @@ function createApp() {
     if (fs.existsSync(indexPath)) {
       res.sendFile(indexPath);
     } else {
-      res.status(200).send('Frontend not built yet. Place build output in the public/ directory.');
+      res.status(200).send('Frontend not built yet. Run: cd frontend && npm install && npm run build');
     }
   });
 
