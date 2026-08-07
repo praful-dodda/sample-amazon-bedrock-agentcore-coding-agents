@@ -9,16 +9,16 @@ function createApp() {
 
   app.use('/api/v1', apiRouter);
 
-  const staticDir = process.env.STATIC_DIR || path.join(__dirname, '..', 'public');
-  app.use(express.static(staticDir));
+  const distDir = process.env.FRONTEND_DIST || path.join(__dirname, '..', 'dist');
+  app.use(express.static(distDir));
 
+  const fs = require('fs');
   app.get('*', (req, res) => {
-    const indexPath = path.join(staticDir, 'index.html');
-    const fs = require('fs');
+    const indexPath = path.join(distDir, 'index.html');
     if (fs.existsSync(indexPath)) {
       res.sendFile(indexPath);
     } else {
-      res.status(200).send('Frontend not built yet. Place build output in the public/ directory.');
+      res.status(200).send('Issue Tracker — frontend not built yet.');
     }
   });
 
