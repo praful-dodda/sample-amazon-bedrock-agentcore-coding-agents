@@ -20,6 +20,10 @@ venv/
 # node
 node_modules/
 dist/
+package-lock.json
+
+# issue tracker data
+data/
 
 # OMC / agent session scratch state (not source)
 .omc/
