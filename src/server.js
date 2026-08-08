@@ -1,7 +1,7 @@
 const { createApp } = require('./app');
 const { initialize, close } = require('./db');
 
-const PORT = parseInt(process.env.PORT, 10) || 8000;
+const PORT = parseInt(process.env.PORT, 10) || 3000;
 
 initialize();
 
