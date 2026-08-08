@@ -15,11 +15,15 @@ router.post('/', validateCreateIssue, (req, res) => {
   res.status(201).json(issue);
 });
 
+router.get('/summary', (req, res) => {
+  const summary = getIssueRepository().getSummary();
+  res.json(summary);
+});
+
 router.get('/', validateStatusFilter, (req, res) => {
   const { status } = req.query;
-  const items = getIssueRepository().list(status || null);
-  const summary = getIssueRepository().getSummary();
-  res.json({ items, summary });
+  const issues = getIssueRepository().list(status || null);
+  res.json(issues);
 });
 
 router.get('/:id', (req, res) => {
@@ -39,12 +43,8 @@ router.patch('/:id/status', validateStatusTransition, (req, res) => {
   const newStatus = req.validatedStatus;
   const allowedNext = ALLOWED_TRANSITIONS[issue.status];
 
-  if (newStatus === issue.status) {
-    return res.json(issue);
-  }
-
-  if (allowedNext !== newStatus) {
-    return res.status(422).json({
+  if (!allowedNext || allowedNext !== newStatus) {
+    return res.status(409).json({
       error: `Cannot transition from '${issue.status}' to '${newStatus}'. Allowed: ${issue.status} -> ${allowedNext || '(terminal state)'}`,
     });
   }
