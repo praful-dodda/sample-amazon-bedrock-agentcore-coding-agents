@@ -1,153 +1,121 @@
 /**
- * API client for the Issue Tracker backend.
+ * API client for the issue tracker.
  *
- * API base URL resolution (first match wins):
- *   1. ?endpoint= query parameter  — explicit per-request override
- *   2. window.__API_BASE_URL       — injected by the host page at runtime
- *   3. import.meta.env.VITE_API_BASE_URL — build-time env var (optional)
- *   4. window.location.origin      — same-origin default (works when the
- *                                    backend serves this page)
- *
- * Never bake a host or port into this file. The Vite dev server proxies /api
- * to the backend during development so that same-origin calls work on :3000.
+ * Base URL resolution order (first match wins):
+ *   1. `?endpoint=<url>` query parameter in the current page URL
+ *   2. `window.__API_BASE__` — injected by the host page at deploy time
+ *   3. `window.location.origin` — same-origin default; works when the backend
+ *      serves this page directly (no configuration required)
  */
 
-export function getApiBase() {
-  if (typeof window === 'undefined') return '';
-
-  // 1. Explicit query-parameter override: ?endpoint=https://api.example.com
+function resolveBaseUrl() {
+  // 1. Explicit query-parameter override
   const params = new URLSearchParams(window.location.search);
   const qp = params.get('endpoint');
   if (qp) return qp.replace(/\/$/, '');
 
-  // 2. Runtime global injected by the host page before the bundle loads
-  if (window.__API_BASE_URL) {
-    return String(window.__API_BASE_URL).replace(/\/$/, '');
+  // 2. Host-page injection
+  if (typeof window.__API_BASE__ === 'string' && window.__API_BASE__) {
+    return window.__API_BASE__.replace(/\/$/, '');
   }
 
-  // 3. Build-time environment variable (VITE_ prefix required by Vite)
-  const envBase = import.meta.env.VITE_API_BASE_URL;
-  if (envBase) return String(envBase).replace(/\/$/, '');
-
-  // 4. Default: page's own origin — works with no configuration when the
-  //    backend serves the built static files, and when the Vite dev server
-  //    proxies /api to the backend.
+  // 3. Same-origin default
   return window.location.origin;
 }
 
+// Export as a function so the URL is read at call time (not module load time),
+// which lets tests or host pages set it after the module is imported.
+export function getApiBase() {
+  return resolveBaseUrl();
+}
+
+// ---- Low-level fetch helpers ------------------------------------------------
+
+async function request(method, path, body) {
+  const base = getApiBase();
+  const url = `${base}/api/v1${path}`;
+
+  const opts = {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+  };
+  if (body !== undefined) {
+    opts.body = JSON.stringify(body);
+  }
+
+  let response;
+  try {
+    response = await fetch(url, opts);
+  } catch (networkErr) {
+    throw new ApiError(0, 'NETWORK_ERROR', `Network request failed for ${url}: ${networkErr.message}`);
+  }
+
+  if (!response.ok) {
+    let errBody;
+    try {
+      errBody = await response.json();
+    } catch {
+      throw new ApiError(response.status, 'PARSE_ERROR', `HTTP ${response.status} — could not parse error response`);
+    }
+    const code = errBody?.error?.code ?? 'API_ERROR';
+    const message = errBody?.error?.message ?? JSON.stringify(errBody);
+    throw new ApiError(response.status, code, message);
+  }
+
+  // 204 No Content
+  if (response.status === 204) return null;
+  return response.json();
+}
+
+// ---- Typed error class -------------------------------------------------------
+
 export class ApiError extends Error {
-  /**
-   * @param {number} status  HTTP status code (0 = network error)
-   * @param {string} message Human-readable error from the backend's { error } field
-   * @param {string} url     The URL that was called
-   */
-  constructor(status, message, url) {
+  constructor(status, code, message) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
-    this.url = url;
+    this.code = code;
   }
 }
 
-/**
- * Core fetch wrapper. Resolves the base URL at call time, sets JSON headers,
- * and surfaces the backend's { error } field on 4xx/5xx responses.
- *
- * @param {string} path    Path relative to the API base (e.g. '/api/issues')
- * @param {RequestInit} [options]
- * @returns {Promise<any>} Parsed JSON body
- * @throws {ApiError}
- */
-async function request(path, options = {}) {
-  const base = getApiBase();
-  const url = `${base}${path}`;
+// ---- Issue endpoints --------------------------------------------------------
 
-  let res;
-  try {
-    res = await fetch(url, {
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
-      ...options,
-    });
-  } catch (err) {
-    throw new ApiError(
-      0,
-      `Network error reaching ${url}: ${err.message}`,
-      url,
-    );
-  }
-
-  let data;
-  try {
-    data = await res.json();
-  } catch {
-    throw new ApiError(res.status, `Non-JSON response from ${url}`, url);
-  }
-
-  if (!res.ok) {
-    // Surface the backend's own error message from { error: string }
-    throw new ApiError(
-      res.status,
-      data.error || `Request failed with status ${res.status}`,
-      url,
-    );
-  }
-
-  return data;
+/** POST /api/v1/issues → Issue */
+export function createIssue(title, description) {
+  return request('POST', '/issues', { title, description });
 }
 
-/**
- * Typed API methods, one per backend endpoint.
- */
-export const api = {
-  issues: {
-    /** GET /api/issues[?status=...] → Issue[] */
-    list(status) {
-      const qs = status ? `?status=${encodeURIComponent(status)}` : '';
-      return request(`/api/issues${qs}`);
-    },
+/** GET /api/v1/issues?status= → { items: Issue[] } */
+export function listIssues(status) {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  return request('GET', `/issues${qs}`);
+}
 
-    /** GET /api/issues/summary → { open, in_progress, done } */
-    summary() {
-      return request('/api/issues/summary');
-    },
+/** GET /api/v1/issues/:id → Issue */
+export function getIssue(id) {
+  return request('GET', `/issues/${encodeURIComponent(id)}`);
+}
 
-    /** GET /api/issues/:id → Issue */
-    get(id) {
-      return request(`/api/issues/${encodeURIComponent(id)}`);
-    },
+/** PATCH /api/v1/issues/:id/status → Issue */
+export function advanceStatus(id, status) {
+  return request('PATCH', `/issues/${encodeURIComponent(id)}/status`, { status });
+}
 
-    /** POST /api/issues → Issue (201) */
-    create(title, description) {
-      return request('/api/issues', {
-        method: 'POST',
-        body: JSON.stringify({ title, description }),
-      });
-    },
+// ---- Comment endpoints ------------------------------------------------------
 
-    /** PATCH /api/issues/:id/status → Issue (200) */
-    updateStatus(id, status) {
-      return request(`/api/issues/${encodeURIComponent(id)}/status`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
-      });
-    },
-  },
+/** POST /api/v1/issues/:id/comments → Comment */
+export function addComment(issueId, body) {
+  return request('POST', `/issues/${encodeURIComponent(issueId)}/comments`, { body });
+}
 
-  comments: {
-    /** GET /api/issues/:issueId/comments → Comment[] */
-    list(issueId) {
-      return request(`/api/issues/${encodeURIComponent(issueId)}/comments`);
-    },
+/** GET /api/v1/issues/:id/comments → { items: Comment[] } */
+export function listComments(issueId) {
+  return request('GET', `/issues/${encodeURIComponent(issueId)}/comments`);
+}
 
-    /** POST /api/issues/:issueId/comments → Comment (201) */
-    create(issueId, body) {
-      return request(`/api/issues/${encodeURIComponent(issueId)}/comments`, {
-        method: 'POST',
-        body: JSON.stringify({ body }),
-      });
-    },
-  },
-};
+// ---- Summary endpoint -------------------------------------------------------
+
+/** GET /api/v1/summary → { open, in_progress, done } */
+export function getSummary() {
+  return request('GET', '/summary');
+}

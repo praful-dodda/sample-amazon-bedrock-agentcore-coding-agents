@@ -1,97 +1,112 @@
 import { useState } from 'react';
-import { api } from '../api/client.js';
-import ErrorMessage from './ErrorMessage.jsx';
+import { createIssue } from '../api/client.js';
+import { ErrorBanner } from './ErrorBanner.jsx';
 
 /**
- * CreateIssueForm — form to create a new issue.
- * Consumes: POST /api/issues → Issue (201)
+ * CreateIssueForm — calls POST /api/v1/issues.
+ * Surfaces 422 validation errors inline.
  *
- * Validates locally that title is non-empty before submitting, but also
- * surfaces the backend's own 400 error if the server rejects it.
- *
- * @param {{ onCreated: () => void, onCancel: () => void }} props
+ * Props:
+ *   onCreated: (issue) => void  — called after successful creation
  */
-export default function CreateIssueForm({ onCreated, onCancel }) {
+export function CreateIssueForm({ onCreated }) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  const [success, setSuccess] = useState(false);
+
+  const titleId = 'create-issue-title';
+  const descId  = 'create-issue-description';
+  const titleError = error?.status === 422 ? error.message : null;
 
   async function handleSubmit(e) {
     e.preventDefault();
-
-    if (!title.trim()) {
-      setError('Title is required and cannot be empty.');
-      return;
-    }
-
-    setSubmitting(true);
     setError(null);
+    setSuccess(false);
+    setSubmitting(true);
 
     try {
-      await api.issues.create(title.trim(), description.trim());
-      onCreated();
+      const issue = await createIssue(title.trim(), description);
+      setTitle('');
+      setDescription('');
+      setSuccess(true);
+      onCreated?.(issue);
     } catch (err) {
-      // Show the backend's own error message (400, etc.)
-      setError(err.message);
+      setError(err);
+    } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <div className="create-issue-form">
-      <h2>Create New Issue</h2>
-
-      {error && <ErrorMessage message={error} />}
-
-      <form onSubmit={handleSubmit} noValidate>
+    <form onSubmit={handleSubmit} noValidate aria-label="Create new issue">
+      <div className="stack">
         <div className="form-group">
-          <label htmlFor="new-issue-title">
-            Title <span className="required-mark" aria-hidden="true">*</span>
+          <label htmlFor={titleId} className="form-label form-label--required">
+            Title
           </label>
           <input
-            id="new-issue-title"
+            id={titleId}
             type="text"
+            className="form-input"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Short, descriptive title"
+            onChange={e => { setTitle(e.target.value); setError(null); }}
+            placeholder="Short, clear summary of the issue"
             required
             aria-required="true"
+            aria-invalid={titleError ? 'true' : undefined}
+            aria-describedby={titleError ? `${titleId}-error` : undefined}
             disabled={submitting}
             autoFocus
           />
+          {titleError && (
+            <span id={`${titleId}-error`} role="alert" className="error-banner error-banner--inline">
+              ⚠ {titleError}
+            </span>
+          )}
         </div>
 
         <div className="form-group">
-          <label htmlFor="new-issue-description">Description</label>
+          <label htmlFor={descId} className="form-label">
+            Description
+          </label>
           <textarea
-            id="new-issue-description"
+            id={descId}
+            className="form-textarea"
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Optional — provide context, steps to reproduce, acceptance criteria…"
-            rows={5}
+            onChange={e => setDescription(e.target.value)}
+            placeholder="Steps to reproduce, expected behaviour, context…"
+            rows={4}
             disabled={submitting}
           />
+          <span className="form-hint">Optional. Markdown-style formatting is preserved.</span>
         </div>
+
+        {/* Non-422 errors (network, server, etc.) */}
+        {error && !titleError && <ErrorBanner error={error} />}
+
+        {success && (
+          <div role="status" aria-live="polite" className="notice-banner">
+            Issue created successfully.
+          </div>
+        )}
 
         <div className="form-actions">
           <button
             type="submit"
-            className="btn btn-primary"
-            disabled={submitting}
+            className="btn btn--primary"
+            disabled={submitting || !title.trim()}
           >
-            {submitting ? 'Creating…' : 'Create Issue'}
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            onClick={onCancel}
-            disabled={submitting}
-          >
-            Cancel
+            {submitting ? (
+              <>
+                <span className="spinner spinner--sm" aria-hidden="true" />
+                Creating…
+              </>
+            ) : 'Create Issue'}
           </button>
         </div>
-      </form>
-    </div>
+      </div>
+    </form>
   );
 }

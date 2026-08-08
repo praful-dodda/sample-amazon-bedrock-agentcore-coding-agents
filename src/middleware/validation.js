@@ -5,11 +5,15 @@ const ALLOWED_TRANSITIONS = {
   in_progress: 'done',
 };
 
+function errorBody(code, message) {
+  return { error: { code, message } };
+}
+
 function validateCreateIssue(req, res, next) {
   const { title } = req.body;
 
   if (!title || typeof title !== 'string' || title.trim().length === 0) {
-    return res.status(400).json({ error: 'Title is required and must be a non-empty string' });
+    return res.status(422).json(errorBody('VALIDATION_ERROR', 'Title is required and must be a non-empty string'));
   }
 
   req.body.title = title.trim();
@@ -21,11 +25,11 @@ function validateStatusTransition(req, res, next) {
   const { status } = req.body;
 
   if (!status || typeof status !== 'string') {
-    return res.status(400).json({ error: 'Status is required' });
+    return res.status(422).json(errorBody('VALIDATION_ERROR', 'Status is required'));
   }
 
   if (!VALID_STATUSES.includes(status)) {
-    return res.status(400).json({ error: `Invalid status '${status}'. Must be one of: ${VALID_STATUSES.join(', ')}` });
+    return res.status(422).json(errorBody('INVALID_STATUS', `Invalid status '${status}'. Must be one of: ${VALID_STATUSES.join(', ')}`));
   }
 
   req.validatedStatus = status;
@@ -36,7 +40,7 @@ function validateStatusFilter(req, res, next) {
   const { status } = req.query;
 
   if (status && !VALID_STATUSES.includes(status)) {
-    return res.status(400).json({ error: `Invalid status filter '${status}'. Must be one of: ${VALID_STATUSES.join(', ')}` });
+    return res.status(422).json(errorBody('INVALID_STATUS', `Invalid status filter '${status}'. Must be one of: ${VALID_STATUSES.join(', ')}`));
   }
 
   next();
@@ -46,7 +50,7 @@ function validateCreateComment(req, res, next) {
   const { body } = req.body;
 
   if (!body || typeof body !== 'string' || body.trim().length === 0) {
-    return res.status(400).json({ error: 'Comment body is required and must be a non-empty string' });
+    return res.status(422).json(errorBody('VALIDATION_ERROR', 'Comment body is required and must be a non-empty string'));
   }
 
   req.body.body = body.trim();
@@ -56,6 +60,7 @@ function validateCreateComment(req, res, next) {
 module.exports = {
   VALID_STATUSES,
   ALLOWED_TRANSITIONS,
+  errorBody,
   validateCreateIssue,
   validateStatusTransition,
   validateStatusFilter,

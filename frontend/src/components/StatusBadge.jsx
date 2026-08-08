@@ -1,19 +1,16 @@
 /**
- * StatusBadge — displays an issue's status as a colour-coded pill.
+ * StatusBadge — renders a status pill with appropriate colour.
+ *
+ * Props:
+ *   status: 'open' | 'in_progress' | 'done'
  */
-const STATUS_LABELS = {
-  open: 'Open',
-  in_progress: 'In Progress',
-  done: 'Done',
-};
+export function StatusBadge({ status }) {
+  const label = status === 'in_progress' ? 'In Progress'
+    : status === 'done' ? 'Done'
+    : 'Open';
 
-export default function StatusBadge({ status }) {
-  const label = STATUS_LABELS[status] ?? status;
   return (
-    <span
-      className={`status-badge status-badge--${status}`}
-      aria-label={`Status: ${label}`}
-    >
+    <span className={`status-badge status-badge--${status}`} aria-label={`Status: ${label}`}>
       {label}
     </span>
   );

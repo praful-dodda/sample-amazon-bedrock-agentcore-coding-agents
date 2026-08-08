@@ -1,68 +1,73 @@
-import { useState, useEffect } from 'react';
-import { api } from '../api/client.js';
-import StatusBadge from './StatusBadge.jsx';
-import ErrorMessage from './ErrorMessage.jsx';
+import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { listIssues } from '../api/client.js';
+import { StatusBadge } from './StatusBadge.jsx';
+import { LoadingRow } from './LoadingRow.jsx';
+import { ErrorBanner } from './ErrorBanner.jsx';
 
-const STATUS_FILTERS = [
-  { value: '', label: 'All' },
-  { value: 'open', label: 'Open' },
+const STATUSES = [
+  { value: '',            label: 'All' },
+  { value: 'open',        label: 'Open' },
   { value: 'in_progress', label: 'In Progress' },
-  { value: 'done', label: 'Done' },
+  { value: 'done',        label: 'Done' },
 ];
 
+function formatDate(iso) {
+  if (!iso) return '';
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
+
 /**
- * IssueList — filterable list of issues.
- * Consumes: GET /api/issues[?status=...] → Issue[]
+ * IssueList — calls GET /api/v1/issues?status= and renders a filterable list.
  *
- * @param {{ refreshKey: number, onSelectIssue: (id: string) => void }} props
+ * Props:
+ *   refreshKey?: number  — increment to trigger a re-fetch
  */
-export default function IssueList({ refreshKey, onSelectIssue }) {
+export function IssueList({ refreshKey = 0 }) {
+  const navigate = useNavigate();
+  const [statusFilter, setStatusFilter] = useState('');
   const [issues, setIssues] = useState([]);
-  const [filter, setFilter] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  useEffect(() => {
-    let cancelled = false;
+  const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    try {
+      const result = await listIssues(statusFilter || undefined);
+      setIssues(result.items ?? []);
+    } catch (err) {
+      setError(err);
+      setIssues([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [statusFilter]);
 
-    api.issues
-      .list(filter || undefined)
-      .then((data) => {
-        if (!cancelled) {
-          setIssues(Array.isArray(data) ? data : []);
-          setLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err.message);
-          setLoading(false);
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [filter, refreshKey]);
+  useEffect(() => {
+    load();
+  }, [load, refreshKey]);
 
   return (
-    <div className="issue-list">
-      <div className="issue-list-header">
-        <h2>Issues</h2>
-        <div
-          className="filter-tabs"
-          role="tablist"
-          aria-label="Filter issues by status"
-        >
-          {STATUS_FILTERS.map(({ value, label }) => (
+    <div>
+      {/* Filter bar */}
+      <div className="issue-list__header">
+        <span className="issue-list__filter-label" id="filter-label">Filter:</span>
+        <div className="filter-tabs" role="group" aria-labelledby="filter-label">
+          {STATUSES.map(({ value, label }) => (
             <button
               key={value}
-              role="tab"
-              aria-selected={filter === value}
-              className={`filter-tab${filter === value ? ' filter-tab--active' : ''}`}
-              onClick={() => setFilter(value)}
+              type="button"
+              className={`filter-tab${statusFilter === value ? ' filter-tab--active' : ''}`}
+              onClick={() => setStatusFilter(value)}
+              aria-pressed={statusFilter === value}
             >
               {label}
             </button>
@@ -70,48 +75,50 @@ export default function IssueList({ refreshKey, onSelectIssue }) {
         </div>
       </div>
 
-      {loading && (
-        <div className="loading" aria-live="polite">
-          Loading issues…
+      {/* Content */}
+      {loading && <LoadingRow label="Loading issues…" />}
+
+      {!loading && error && (
+        <div style={{ padding: 'var(--space-4)' }}>
+          <ErrorBanner error={error} />
         </div>
       )}
 
-      {error && <ErrorMessage message={error} />}
-
       {!loading && !error && issues.length === 0 && (
         <div className="empty-state">
-          {filter
-            ? `No issues with status "${filter.replace('_', ' ')}".`
-            : 'No issues yet. Create one to get started.'}
+          {statusFilter
+            ? `No issues with status "${statusFilter.replace('_', ' ')}".`
+            : 'No issues yet. Create one above.'}
         </div>
       )}
 
       {!loading && !error && issues.length > 0 && (
-        <ul className="issue-list-items" aria-label="Issue list">
-          {issues.map((issue) => (
-            <li key={issue.id} className="issue-list-item">
-              <button
-                className="issue-list-item-btn"
-                onClick={() => onSelectIssue(issue.id)}
+        <ul className="issue-list" aria-label="Issues">
+          {issues.map(issue => (
+            <li key={issue.id} style={{ listStyle: 'none' }}>
+              <div
+                className="issue-row"
+                role="button"
+                tabIndex={0}
+                onClick={() => navigate(`/issues/${issue.id}`)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    navigate(`/issues/${issue.id}`);
+                  }
+                }}
                 aria-label={`View issue: ${issue.title}`}
               >
-                <div className="issue-list-item-main">
-                  <span className="issue-list-item-title">{issue.title}</span>
+                <div className="issue-row__main">
+                  <div className="issue-row__title">{issue.title}</div>
+                  <div className="issue-row__meta">
+                    #{issue.id.slice(0, 8)} · {formatDate(issue.createdAt)}
+                  </div>
+                </div>
+                <div className="issue-row__aside">
                   <StatusBadge status={issue.status} />
                 </div>
-                <div className="issue-list-item-meta">
-                  <span className="issue-list-item-id">
-                    #{issue.id.slice(0, 8)}
-                  </span>
-                  <span className="issue-list-item-date">
-                    {new Date(issue.createdAt).toLocaleDateString(undefined, {
-                      year: 'numeric',
-                      month: 'short',
-                      day: 'numeric',
-                    })}
-                  </span>
-                </div>
-              </button>
+              </div>
             </li>
           ))}
         </ul>

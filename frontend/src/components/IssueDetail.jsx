@@ -1,202 +1,223 @@
 import { useState, useEffect, useCallback } from 'react';
-import { api } from '../api/client.js';
-import StatusBadge from './StatusBadge.jsx';
-import StatusTransition from './StatusTransition.jsx';
-import AddCommentForm from './AddCommentForm.jsx';
-import ErrorMessage from './ErrorMessage.jsx';
+import { useParams, useNavigate } from 'react-router-dom';
+import { getIssue, listComments } from '../api/client.js';
+import { StatusBadge } from './StatusBadge.jsx';
+import { StatusAdvance } from './StatusAdvance.jsx';
+import { AddComment } from './AddComment.jsx';
+import { LoadingRow } from './LoadingRow.jsx';
+import { ErrorBanner } from './ErrorBanner.jsx';
+
+function formatDate(iso) {
+  if (!iso) return '';
+  try {
+    return new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'long',
+      timeStyle: 'short',
+    }).format(new Date(iso));
+  } catch {
+    return iso;
+  }
+}
 
 /**
- * IssueDetail — full view for a single issue with comments.
- * Consumes:
- *   GET /api/issues/:id          → Issue
- *   GET /api/issues/:id/comments → Comment[]
- *   (delegates to StatusTransition for PATCH /api/issues/:id/status)
- *   (delegates to AddCommentForm for POST /api/issues/:id/comments)
- *
- * @param {{
- *   issueId: string,
- *   onBack: () => void,
- *   onStatusChanged: () => void,
- * }} props
+ * IssueDetail — page-level component.
+ * Calls GET /api/v1/issues/:id and GET /api/v1/issues/:id/comments.
+ * Embeds StatusAdvance (PATCH) and AddComment (POST /comments).
  */
-export default function IssueDetail({ issueId, onBack, onStatusChanged }) {
-  const [issue, setIssue] = useState(null);
-  const [issueLoading, setIssueLoading] = useState(true);
-  const [issueError, setIssueError] = useState(null);
+export function IssueDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
 
+  const [issue, setIssue] = useState(null);
   const [comments, setComments] = useState([]);
+  const [issueLoading, setIssueLoading] = useState(true);
   const [commentsLoading, setCommentsLoading] = useState(true);
+  const [issueError, setIssueError] = useState(null);
   const [commentsError, setCommentsError] = useState(null);
 
-  // Fetch the issue record
-  useEffect(() => {
-    let cancelled = false;
+  const loadIssue = useCallback(async () => {
     setIssueLoading(true);
     setIssueError(null);
+    try {
+      const data = await getIssue(id);
+      setIssue(data);
+    } catch (err) {
+      setIssueError(err);
+    } finally {
+      setIssueLoading(false);
+    }
+  }, [id]);
 
-    api.issues
-      .get(issueId)
-      .then((data) => {
-        if (!cancelled) {
-          setIssue(data);
-          setIssueLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setIssueError(err.message);
-          setIssueLoading(false);
-        }
-      });
-
-    return () => { cancelled = true; };
-  }, [issueId]);
-
-  // Fetch comments (also callable after adding a comment)
-  const fetchComments = useCallback(() => {
-    let cancelled = false;
+  const loadComments = useCallback(async () => {
     setCommentsLoading(true);
     setCommentsError(null);
+    try {
+      const data = await listComments(id);
+      setComments(data.items ?? []);
+    } catch (err) {
+      setCommentsError(err);
+      setComments([]);
+    } finally {
+      setCommentsLoading(false);
+    }
+  }, [id]);
 
-    api.comments
-      .list(issueId)
-      .then((data) => {
-        if (!cancelled) {
-          setComments(Array.isArray(data) ? data : []);
-          setCommentsLoading(false);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setCommentsError(err.message);
-          setCommentsLoading(false);
-        }
-      });
-
-    return () => { cancelled = true; };
-  }, [issueId]);
-
+  // Load issue and comments in parallel
   useEffect(() => {
-    const cancel = fetchComments();
-    return cancel;
-  }, [fetchComments]);
+    loadIssue();
+    loadComments();
+  }, [loadIssue, loadComments]);
 
-  // Called by StatusTransition after a successful PATCH
-  function handleStatusChanged(updatedIssue) {
+  function handleAdvanced(updatedIssue) {
     setIssue(updatedIssue);
-    onStatusChanged(); // let parent refresh the list + summary
   }
 
-  // Called by AddCommentForm after a successful POST
-  function handleCommentAdded() {
-    fetchComments();
+  function handleCommentAdded(comment) {
+    setComments(prev => [...prev, comment]);
   }
 
   if (issueLoading) {
-    return (
-      <div className="issue-detail">
-        <div className="loading" aria-live="polite">Loading issue…</div>
-      </div>
-    );
+    return <LoadingRow label="Loading issue…" />;
   }
 
   if (issueError) {
     return (
-      <div className="issue-detail">
-        <button className="btn btn-ghost" onClick={onBack}>
-          ← Back to Issues
+      <div className="stack">
+        <ErrorBanner error={issueError} />
+        <button
+          type="button"
+          className="btn btn--secondary btn--sm"
+          onClick={() => navigate('/')}
+        >
+          ← Back to issues
         </button>
-        <ErrorMessage message={issueError} />
       </div>
     );
   }
 
-  if (!issue) return null;
-
   return (
-    <article className="issue-detail" aria-label={`Issue: ${issue.title}`}>
-      <nav className="issue-detail-nav" aria-label="Breadcrumb">
-        <button className="btn btn-ghost" onClick={onBack}>
+    <div>
+      {/* Back navigation */}
+      <div style={{ marginBottom: 'var(--space-4)' }}>
+        <button
+          type="button"
+          className="btn btn--ghost btn--sm"
+          onClick={() => navigate('/')}
+          aria-label="Back to issue list"
+        >
           ← Back to Issues
         </button>
-      </nav>
+      </div>
 
-      <header className="issue-detail-header">
-        <h2 className="issue-detail-title">{issue.title}</h2>
-        <StatusBadge status={issue.status} />
-      </header>
+      <div className="detail-layout">
+        {/* ── Main column ── */}
+        <div className="stack stack--lg">
+          {/* Issue header */}
+          <div>
+            <div className="detail-header">
+              <h1 className="detail-title">{issue.title}</h1>
+              <StatusBadge status={issue.status} />
+            </div>
 
-      <dl className="issue-detail-meta">
-        <div className="issue-detail-meta-item">
-          <dt>ID</dt>
-          <dd>
-            <code>{issue.id}</code>
-          </dd>
-        </div>
-        <div className="issue-detail-meta-item">
-          <dt>Created</dt>
-          <dd>{new Date(issue.createdAt).toLocaleString()}</dd>
-        </div>
-        <div className="issue-detail-meta-item">
-          <dt>Updated</dt>
-          <dd>{new Date(issue.updatedAt).toLocaleString()}</dd>
-        </div>
-      </dl>
-
-      {issue.description && (
-        <section className="issue-description" aria-label="Description">
-          <h3>Description</h3>
-          <p>{issue.description}</p>
-        </section>
-      )}
-
-      <section className="issue-actions" aria-label="Status actions">
-        <h3>Status</h3>
-        <StatusTransition
-          issue={issue}
-          onStatusChanged={handleStatusChanged}
-        />
-      </section>
-
-      <section className="comments-section" aria-label="Comments">
-        <h3>
-          Comments{' '}
-          {!commentsLoading && !commentsError && (
-            <span className="comments-count">({comments.length})</span>
-          )}
-        </h3>
-
-        {commentsLoading && (
-          <div className="loading loading--small" aria-live="polite">
-            Loading comments…
+            {issue.description ? (
+              <p className="detail-description prose">{issue.description}</p>
+            ) : (
+              <p className="detail-description" style={{ color: 'var(--color-text-muted)', fontStyle: 'italic' }}>
+                No description provided.
+              </p>
+            )}
           </div>
-        )}
 
-        {commentsError && <ErrorMessage message={commentsError} />}
+          <hr className="divider" aria-hidden="true" />
 
-        {!commentsLoading && !commentsError && comments.length === 0 && (
-          <div className="empty-state empty-state--small">
-            No comments yet.
-          </div>
-        )}
+          {/* Comments section */}
+          <section aria-label="Comments">
+            <h2 style={{ fontSize: 'var(--text-base)', fontWeight: 600, marginBottom: 'var(--space-4)' }}>
+              Comments {comments.length > 0 && `(${comments.length})`}
+            </h2>
 
-        {!commentsLoading && !commentsError && comments.length > 0 && (
-          <ul className="comments-list" aria-label="Comment thread">
-            {comments.map((comment) => (
-              <li key={comment.id} className="comment-item">
-                <div className="comment-body">{comment.body}</div>
-                <div className="comment-meta">
-                  <time dateTime={comment.createdAt}>
-                    {new Date(comment.createdAt).toLocaleString()}
-                  </time>
+            {commentsLoading && <LoadingRow label="Loading comments…" />}
+
+            {!commentsLoading && commentsError && (
+              <ErrorBanner error={commentsError} />
+            )}
+
+            {!commentsLoading && !commentsError && (
+              <>
+                {comments.length === 0 ? (
+                  <div className="empty-state" style={{ paddingTop: 'var(--space-4)', paddingBottom: 'var(--space-4)' }}>
+                    No comments yet.
+                  </div>
+                ) : (
+                  <div className="comment-thread" aria-live="polite">
+                    {comments.map(comment => (
+                      <article key={comment.id} className="comment" aria-label="Comment">
+                        <div className="comment__meta">
+                          {formatDate(comment.createdAt)}
+                        </div>
+                        <div className="comment__body">{comment.body}</div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                <div style={{ marginTop: 'var(--space-6)' }}>
+                  <AddComment issueId={id} onAdded={handleCommentAdded} />
                 </div>
-              </li>
-            ))}
-          </ul>
-        )}
+              </>
+            )}
+          </section>
+        </div>
 
-        <AddCommentForm issueId={issueId} onAdded={handleCommentAdded} />
-      </section>
-    </article>
+        {/* ── Sidebar ── */}
+        <aside aria-label="Issue details">
+          <div className="card">
+            <div className="card__header">
+              <h2 className="card__title">Details</h2>
+            </div>
+            <div className="card__body">
+              <div className="stack">
+                {/* Status advance */}
+                <div>
+                  <div
+                    style={{
+                      fontSize: 'var(--text-xs)',
+                      fontWeight: 600,
+                      color: 'var(--color-text-muted)',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.05em',
+                      marginBottom: 'var(--space-2)',
+                    }}
+                  >
+                    Status
+                  </div>
+                  <StatusAdvance issue={issue} onAdvanced={handleAdvanced} />
+                </div>
+
+                <hr className="divider" style={{ margin: '0' }} aria-hidden="true" />
+
+                {/* Metadata */}
+                <div className="detail-meta">
+                  <div className="detail-meta__row">
+                    <span className="detail-meta__label">ID</span>
+                    <code className="detail-meta__value" title={issue.id}>
+                      {issue.id.slice(0, 8)}…
+                    </code>
+                  </div>
+                  <div className="detail-meta__row">
+                    <span className="detail-meta__label">Created</span>
+                    <span className="detail-meta__value">{formatDate(issue.createdAt)}</span>
+                  </div>
+                  <div className="detail-meta__row">
+                    <span className="detail-meta__label">Updated</span>
+                    <span className="detail-meta__value">{formatDate(issue.updatedAt)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </div>
   );
 }

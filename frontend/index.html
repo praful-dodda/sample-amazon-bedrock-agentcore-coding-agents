@@ -1,17 +1,15 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Issue Tracker</title>
     <!--
-      Runtime API base URL injection.
-      The host page or a deployment system may inject the backend address here
-      before the app loads. If not set, the app defaults to its own origin.
-
-      Example for cross-origin deployments:
-        <script>window.__API_BASE_URL = "https://api.example.com"</script>
+      Optional: inject a specific API base URL at deploy time.
+      The app will use window.__API_BASE__ if set, otherwise falls back
+      to the page's own origin (same-origin, no config needed).
     -->
+    <!-- <script>window.__API_BASE__ = "https://your-api-host";</script> -->
   </head>
   <body>
     <div id="root"></div>
